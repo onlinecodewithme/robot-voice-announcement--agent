@@ -1,0 +1,17 @@
+# systemd *user* service (PulseAudio runs in the user session).
+#   mkdir -p ~/.config/systemd/user && cp deploy/announce-server.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now announce-server
+#   sudo loginctl enable-linger $USER     # start at boot without a login
+[Unit]
+Description=WebRTC push-to-talk announcement server
+After=network-online.target pulseaudio.service
+
+[Service]
+WorkingDirectory=%h/Documents/web-rtc-audio-server
+EnvironmentFile=-%h/Documents/web-rtc-audio-server/announce.env
+ExecStart=%h/Documents/web-rtc-audio-server/.venv/bin/python -m announce_server
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

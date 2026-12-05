@@ -1,0 +1,8 @@
+aiortc==1.15.*
+aiohttp>=3.9
+sounddevice>=0.4.6
+numpy>=1.24
+# cryptography >= 47 bundles OpenSSL 4.x, which breaks aiortc's DTLS handshake
+# (ICE connects, then DTLS times out). Keep these pinned until aiortc supports it.
+cryptography>=45,<47
+pyOpenSSL>=25,<26

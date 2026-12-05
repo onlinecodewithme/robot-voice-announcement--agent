@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Announce — sample app</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif;
+          --bg: #f6f7f9; --card: #fff; --muted: #6b7280; --line: #e5e7eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --card: #181b21; --muted: #9ca3af; --line: #2a2f38; } }
+  body { margin: 0; background: var(--bg); }
+  main { max-width: 440px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .pill { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--line); }
+  .pill.idle { background: #16a34a22; color: #16a34a; }
+  .pill.busy { background: #dc262622; color: #dc2626; }
+  .pill.down { background: #6b728022; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  details summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 15px; border: 1px solid var(--line);
+          border-radius: 8px; background: transparent; color: inherit; }
+  .center { text-align: center; }
+  .ptt-wrap { position: relative; width: 240px; height: 240px; margin: 0 auto 8px; }
+  .ptt-wrap svg { position: absolute; inset: 0; transform: rotate(-90deg); pointer-events: none; }
+  #ring-track { stroke: var(--line); }
+  #ring { stroke: #d97706; stroke-linecap: round; transition: stroke .15s; }
+  .ptt-wrap[data-state=live] #ring { stroke: #dc2626; }
+  .ptt-wrap[data-state=connecting] #ring-track { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { stroke: #d9770688; } }
+  label.check { display: flex; align-items: center; gap: 8px; color: inherit; font-size: 14px; margin: 8px 0 0; }
+  label.check input { width: auto; }
+  #ptt { position: absolute; top: 20px; left: 20px; width: 200px; height: 200px; border-radius: 50%; border: 0;
+         font-size: 20px; font-weight: 600; color: #fff; background: #2563eb; cursor: pointer; touch-action: none;
+         user-select: none; -webkit-user-select: none; transition: background .15s, box-shadow .15s; }
+  #ptt[data-state=connecting] { background: #d97706; }
+  #ptt[data-state=chime] { background: #d97706; }
+  #ptt[data-state=live] { background: #dc2626; }
+  #ptt:disabled { opacity: .5; }
+  #hint { font-size: 14px; color: var(--muted); min-height: 1.4em; }
+  #hint.err { color: #dc2626; }
+  .meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 12px auto 0; max-width: 240px; }
+  .meter > div { height: 100%; width: 0; background: #16a34a; transition: width .05s; }
+  #timer { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); margin-top: 6px; min-height: 1.2em; }
+  #log { font: 12px/1.5 ui-monospace, monospace; max-height: 200px; overflow: auto; margin: 0; white-space: pre-wrap; }
+  .row { display: flex; justify-content: space-between; align-items: center; }
+  .row button { font-size: 12px; background: none; border: 0; color: var(--muted); cursor: pointer; }
+  .vol { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+  .vol input[type=range] { flex: 1; padding: 0; border: 0; accent-color: #2563eb; }
+  .vol output { width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+  .vol button { font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
+                background: transparent; color: inherit; cursor: pointer; }
+  .vol button[aria-pressed=true] { background: #dc262622; color: #dc2626; border-color: #dc262666; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Announce</h1>
+    <span id="speaker" class="pill down">checking…</span>
+  </header>
+
+  <div class="card center">
+    <div class="ptt-wrap" id="pttwrap" data-state="idle">
+      <svg viewBox="0 0 240 240" aria-hidden="true">
+        <circle id="ring-track" cx="120" cy="120" r="112" fill="none" stroke-width="8"/>
+        <circle id="ring" cx="120" cy="120" r="112" fill="none" stroke-width="8"
+                stroke-dasharray="703.7" stroke-dashoffset="703.7"/>
+      </svg>
+      <button id="ptt" data-state="idle">Hold to talk</button>
+    </div>
+    <div id="hint">Hold the button (or the Space bar) and speak</div>
+    <div class="meter"><div id="level"></div></div>
+    <div id="timer"></div>
+  </div>
+
+  <div class="card">
+    <strong style="font-size:14px">Speaker volume</strong>
+    <div class="vol">
+      <button id="mute" aria-pressed="false" title="Mute the speakers">Mute</button>
+      <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Speaker volume">
+      <output id="volval">100</output>
+      <button id="testvol" title="Play the chime at this volume">Test</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <details id="settings">
+      <summary>Settings</summary>
+      <label for="server">Server URL</label>
+      <input id="server" autocomplete="off">
+      <label for="token">Access token</label>
+      <input id="token" type="password" autocomplete="off" placeholder="empty if auth is off">
+      <label for="name">Name shown in the server log</label>
+      <input id="name" autocomplete="off">
+      <label>Microphone processing (browser)</label>
+      <label class="check"><input type="checkbox" id="ec" checked> Echo cancellation</label>
+      <label class="check"><input type="checkbox" id="ns" checked> Noise suppression</label>
+      <label class="check"><input type="checkbox" id="agc" checked> Automatic gain</label>
+    </details>
+  </div>
+
+  <div class="card">
+    <div class="row"><strong style="font-size:14px">Event log</strong><button id="clear">clear</button></div>
+    <pre id="log"></pre>
+  </div>
+</main>
+
+<script type="module">
+  import { AnnounceClient } from "/sdk/announce-client.js";
+
+  const $ = (id) => document.getElementById(id);
+  const btn = $("ptt"), hint = $("hint"), speaker = $("speaker"), logEl = $("log");
+  const fields = { server: location.origin, token: "", name: "Sample web app" };
+  for (const [k, def] of Object.entries(fields)) {
+    $(k).value = localStorage.getItem(`announce.${k}`) ?? def;
+    $(k).addEventListener("change", () => { localStorage.setItem(`announce.${k}`, $(k).value.trim()); rebuild(); });
+  }
+  if (!localStorage.getItem("announce.token")) $("settings").open = true;
+
+  const log = (msg) => {
+    logEl.textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + logEl.textContent;
+  };
+  $("clear").onclick = () => (logEl.textContent = "");
+
+  if (!window.isSecureContext || !navigator.mediaDevices) {
+    hint.textContent = "Microphone needs HTTPS: open this page with https://";
+    hint.className = "err";
+    btn.disabled = true;
+  }
+
+  // ---------------------------------------------------------------- client
+  const labels = { idle: "Hold to talk", connecting: "Connecting…", chime: "Get ready…", live: "Speak now", stopping: "Ending…", error: "Hold to talk" };
+  const wrap = $("pttwrap"), ring = $("ring"), RING = 703.7;
+  const setRing = (fraction) => (ring.style.strokeDashoffset = String(RING * (1 - fraction)));
+  let ringStart = 0;
+  function animateRing() { // fills over the lead-in while the robot plays the tone
+    if (btn.dataset.state !== "chime") return;
+    setRing(Math.min(1, (performance.now() - ringStart) / Math.max(1, client.leadInMs)));
+    requestAnimationFrame(animateRing);
+  }
+
+  for (const id of ["ec", "ns", "agc"]) {
+    $(id).checked = localStorage.getItem(`announce.${id}`) !== "0";
+    $(id).addEventListener("change", () => { localStorage.setItem(`announce.${id}`, $(id).checked ? "1" : "0"); rebuild(); });
+  }
+  let client, liveSince = 0, limit = 120;
+
+  function rebuild() {
+    client?.dispose();
+    client = new AnnounceClient({
+      serverUrl: $("server").value.trim(),
+      token: $("token").value.trim(),
+      clientName: $("name").value.trim() || "Sample web app",
+      audioConstraints: { echoCancellation: $("ec").checked, noiseSuppression: $("ns").checked, autoGainControl: $("agc").checked },
+      onStateChange(state, err) {
+        btn.dataset.state = state;
+        btn.textContent = labels[state];
+        wrap.dataset.state = state;
+        if (state === "chime") { ringStart = performance.now(); setRing(0); animateRing(); }
+        else setRing(state === "live" ? 1 : 0);
+        hint.className = err ? "err" : "";
+        if (state === "chime") { hint.textContent = "Tone playing on the speaker — talk when the ring is full"; log(`connected — ${client.leadInMs} ms lead-in`); }
+        else if (state === "live") { liveSince = Date.now(); hint.textContent = "On air — speak now"; navigator.vibrate?.(60); log("live — speak now"); }
+        else if (state === "connecting") { hint.textContent = "Connecting to the speaker…"; log("connecting"); }
+        else if (state === "idle") { hint.textContent = "Hold the button (or the Space bar) and speak"; liveSince = 0; log("ended"); }
+        if (err) {
+          liveSince = 0;
+          hint.textContent = err.code === "busy"
+            ? `Speaker in use${err.details?.active?.client?.name ? ` by ${err.details.active.client.name}` : ""}, try again shortly`
+            : `${err.code}: ${err.message}`;
+          log(`error ${err.code}${err.status ? ` (HTTP ${err.status})` : ""}: ${err.message}`);
+          if (err.code === "unauthorized") $("settings").open = true;
+        }
+        pollStatus();
+      },
+    });
+  }
+  rebuild();
+
+  // ---------------------------------------------------------------- button + Space bar
+  let held = false;
+  const press = () => {
+    if (held || btn.disabled) return;
+    held = true;
+    client.start().then(startMeter).catch(() => {});
+  };
+  const release = () => { if (!held) return; held = false; client.stop(); };
+  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); btn.setPointerCapture?.(e.pointerId); press(); });
+  btn.addEventListener("pointerup", release);
+  btn.addEventListener("pointercancel", release);
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  addEventListener("keydown", (e) => { if (e.code === "Space" && !e.repeat && e.target.tagName !== "INPUT") { e.preventDefault(); press(); } });
+  addEventListener("keyup", (e) => { if (e.code === "Space") release(); });
+  addEventListener("blur", release);
+  document.addEventListener("visibilitychange", () => document.hidden && release());
+  addEventListener("pagehide", () => client.dispose());
+
+  // ---------------------------------------------------------------- mic level + timer
+  let analyser;
+  function startMeter() {
+    if (analyser || !client.mediaStream) return;
+    const ctx = new AudioContext();
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    ctx.createMediaStreamSource(client.mediaStream).connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const tick = () => {
+      analyser.getFloatTimeDomainData(buf);
+      const rms = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
+      $("level").style.width = client.state === "live" ? `${Math.min(100, rms * 400)}%` : "0";
+      if (liveSince) {
+        const s = Math.floor((Date.now() - liveSince) / 1000);
+        $("timer").textContent = `${s}s / ${limit}s`;
+      } else $("timer").textContent = "";
+      requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  // ---------------------------------------------------------------- speaker status
+  let statusTimer;
+  async function pollStatus() {
+    clearTimeout(statusTimer);
+    try {
+      const token = $("token").value.trim();
+      const res = await fetch(`${$("server").value.trim()}/api/v1/status`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (res.status === 401) { speaker.className = "pill down"; speaker.textContent = "token needed"; }
+      else {
+        const s = await res.json();
+        limit = s.max_duration_s;
+        showVolume(s);
+        const mine = client.state === "live" || client.state === "connecting";
+        speaker.className = `pill ${s.busy && !mine ? "busy" : "idle"}`;
+        speaker.textContent = s.busy ? (mine ? "speaker: you" : `busy: ${s.active?.client?.name || "someone"}`) : "speaker idle";
+      }
+    } catch {
+      speaker.className = "pill down";
+      speaker.textContent = "server offline";
+    }
+    statusTimer = setTimeout(pollStatus, 2000);
+  }
+  // ---------------------------------------------------------------- speaker volume
+  const vol = $("volume"), volval = $("volval"), muteBtn = $("mute");
+  let dragging = false, volTimer;
+  function showVolume(v) {
+    if (v.volume === undefined || dragging) return;
+    vol.value = v.volume;
+    volval.textContent = v.volume;
+    muteBtn.setAttribute("aria-pressed", String(v.muted));
+    muteBtn.textContent = v.muted ? "Unmute" : "Mute";
+  }
+  async function sendVolume(change, what) {
+    try { showVolume(await client.setVolume(change)); log(what); }
+    catch (err) { log(`volume error ${err.code}: ${err.message}`); }
+  }
+  vol.addEventListener("pointerdown", () => (dragging = true));
+  vol.addEventListener("input", () => {
+    volval.textContent = vol.value;
+    clearTimeout(volTimer); // send while dragging, at most every 150 ms
+    volTimer = setTimeout(() => sendVolume({ volume: Number(vol.value) }, `volume ${vol.value}`), 150);
+  });
+  vol.addEventListener("change", () => { dragging = false; });
+  vol.addEventListener("pointerup", () => { dragging = false; });
+  muteBtn.onclick = () => {
+    const muted = muteBtn.getAttribute("aria-pressed") !== "true";
+    sendVolume({ muted }, muted ? "speakers muted" : "speakers unmuted");
+  };
+  $("testvol").onclick = async () => {
+    try { await client.testVolume(); log(`test chime at volume ${vol.value}`); }
+    catch (err) { log(`test: ${err.code === "busy" ? "an announcement is playing" : err.message}`); }
+  };
+
+  pollStatus();
+  log(`page loaded from ${location.origin}`);
+</script>
+</body>
+</html>
